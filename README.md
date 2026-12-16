@@ -221,8 +221,8 @@ The plain-text password and an internal note are exposed.
 
 - **Being logged in is not the same as being allowed.** Flaws 1 and 2 were logged-in users doing things they shouldn't. The server must check the owner of each object and the role for each function, not only that a token exists.
 - **A fix is only a claim until a test proves it.** The same tests fail on the vulnerable app and pass on the fixed one, which shows each change really closes its hole.
-- **One bad query can break everything.** The SQL injection logged me in as the admin without a password, because the input was joined into the SQL text. Passing it as a parameter removes the problem.
-- **Security controls have limits.** My rate limiter lives in one server's memory and counts per IP. It would not work across several servers, which is a distributed-systems problem.
+- **One bad query can break everything.** The SQL injection logs an attacker in as the admin without a password, because the input was joined into the SQL text. Passing it as a parameter removes the problem.
+- **Security controls have limits.** The rate limiter lives in one server's memory and counts per IP. It would not work across several servers, which is a distributed-systems problem.
 
 ## Limitations
 
