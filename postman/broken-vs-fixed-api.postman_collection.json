@@ -1,0 +1,840 @@
+{
+  "info": {
+    "name": "Broken vs Fixed API",
+    "description": "Attack requests for the broken-vs-fixed-api learning project. Local use only.\n\n1. Start the vulnerable app (npm run start:vulnerable) and run folder A with the Collection Runner.\n2. Start the fixed app (npm run start:fixed) and run folder B.\nAll tests green in both folders = every flaw is exploitable on A and blocked on B.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "vulnerable_url",
+      "value": "http://127.0.0.1:3001"
+    },
+    {
+      "key": "fixed_url",
+      "value": "http://127.0.0.1:3002"
+    },
+    {
+      "key": "forged_admin_token",
+      "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIiwiaWF0IjoxNzk3NDI5MTAyLCJleHAiOjIxMTI3ODkxMDJ9.MpJBkcOlBBCIIcQKZJ7Wkw7SK-SB8sqfxWqEoCJOdco"
+    }
+  ],
+  "item": [
+    {
+      "name": "A - Vulnerable app (http://127.0.0.1:3001): every attack should SUCCEED",
+      "item": [
+        {
+          "name": "Setup - log in as alice",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Setup: logged in as alice', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.collectionVariables.set('v_alice_token', pm.response.json().token);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"alice\",\n  \"password\": \"alice-pass-123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{vulnerable_url}}/auth/login",
+              "host": [
+                "{{vulnerable_url}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Normal login. Stores alice's token for the later requests."
+          }
+        },
+        {
+          "name": "Setup - log in as bob",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Setup: logged in as bob', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.collectionVariables.set('v_bob_token', pm.response.json().token);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"bob\",\n  \"password\": \"bob-pass-123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{vulnerable_url}}/auth/login",
+              "host": [
+                "{{vulnerable_url}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Normal login. Bob is the ATTACKER in the next requests (a normal logged-in user)."
+          }
+        },
+        {
+          "name": "FLAW 1 - BOLA: bob reads alice's booking (id 1)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('EXPLOIT SUCCEEDED: bob read alice\\'s private booking', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().notes).to.include('Private');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{v_bob_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{vulnerable_url}}/bookings/1",
+              "host": [
+                "{{vulnerable_url}}"
+              ],
+              "path": [
+                "bookings",
+                "1"
+              ]
+            },
+            "description": "API1 Broken Object Level Authorization. Bob is logged in as himself, but asks for booking 1, which belongs to alice.\n\nVulnerable: 200 and alice's private notes. Fixed: 404."
+          }
+        },
+        {
+          "name": "Setup - register a throwaway victim user",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Setup: victim user created', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.collectionVariables.set('v_victim_id', pm.response.json().id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"victim-{{$timestamp}}\",\n  \"password\": \"victim-pass-123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{vulnerable_url}}/auth/register",
+              "host": [
+                "{{vulnerable_url}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Creates a disposable user so the delete attack does not destroy alice or bob, and the collection can be re-run."
+          }
+        },
+        {
+          "name": "FLAW 2 - BFLA: bob (normal user) calls the admin delete endpoint",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('EXPLOIT SUCCEEDED: a normal user deleted another user via the admin endpoint', () => {",
+                  "  pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{v_bob_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{vulnerable_url}}/admin/users/{{v_victim_id}}",
+              "host": [
+                "{{vulnerable_url}}"
+              ],
+              "path": [
+                "admin",
+                "users",
+                "{{v_victim_id}}"
+              ]
+            },
+            "description": "API5 Broken Function Level Authorization. DELETE /admin/users/:id is meant for admins only.\n\nVulnerable: 204, the user is deleted by a non-admin. Fixed: 403."
+          }
+        },
+        {
+          "name": "FLAW 4 - SQL injection: log in as alice WITHOUT her password",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('EXPLOIT SUCCEEDED: logged in with no valid password, and became the admin (user id 1)', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const token = pm.response.json().token;",
+                  "  pm.expect(token).to.be.a('string');",
+                  "  const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));",
+                  "  pm.expect(payload.sub).to.eql('1');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"alice\",\n  \"password\": \"' OR '1'='1\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{vulnerable_url}}/auth/login",
+              "host": [
+                "{{vulnerable_url}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "The password field is `' OR '1'='1`. In the vulnerable app the query becomes:\n\n`SELECT * FROM users WHERE username = 'alice' AND password = '' OR '1'='1'`\n\nThe OR makes the condition true for every row, and the database returns the FIRST row: the admin.\n\nVulnerable: 200 and a token for user id 1 (admin). Fixed: 401."
+          }
+        },
+        {
+          "name": "FLAW 5 - Excessive data exposure: GET /users/me",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('EXPLOIT SUCCEEDED: response leaks the plain-text password and internal fields', () => {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.password).to.eql('alice-pass-123');",
+                  "  pm.expect(body).to.have.property('role');",
+                  "  pm.expect(body).to.have.property('internal_note');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{v_alice_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{vulnerable_url}}/users/me",
+              "host": [
+                "{{vulnerable_url}}"
+              ],
+              "path": [
+                "users",
+                "me"
+              ]
+            },
+            "description": "API3 Excessive Data Exposure / Broken Object Property Level Authorization. The endpoint should return only what the client needs.\n\nVulnerable: the whole database row, including the PLAIN-TEXT password (flaw 3a), the role and an internal note. Fixed: only id and username."
+          }
+        },
+        {
+          "name": "FLAW 6 (bonus) - Forged admin token signed with the hardcoded secret",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('EXPLOIT SUCCEEDED: a forged token was accepted and identifies the admin', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().username).to.eql('admin');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{forged_admin_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{vulnerable_url}}/users/me",
+              "host": [
+                "{{vulnerable_url}}"
+              ],
+              "path": [
+                "users",
+                "me"
+              ]
+            },
+            "description": "The vulnerable app signs tokens with the secret \"secret123\" written in its source code. Anyone who knows it can mint a token for any user. This token was created with {\"sub\":\"1\"} and that secret (you can reproduce it on jwt.io).\n\nVulnerable: 200, you are \"admin\" without ever logging in. Fixed: 401."
+          }
+        },
+        {
+          "name": "FLAW 3 - Broken authentication: brute-force alice's password",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Sends this request (guess #1) and then 5 more guesses from a small wordlist.",
+                  "const url = pm.collectionVariables.get('vulnerable_url') + '/auth/login';",
+                  "const candidates = ['123456', 'password', 'qwerty', 'letmein', 'welcome1', 'alice-pass-123'];",
+                  "const statuses = [pm.response.code];",
+                  "const accepted = pm.response.code === 200 ? [candidates[0]] : [];",
+                  "",
+                  "function attempt(i) {",
+                  "  if (i >= candidates.length) return finish();",
+                  "  pm.sendRequest({",
+                  "    url,",
+                  "    method: 'POST',",
+                  "    header: { 'Content-Type': 'application/json' },",
+                  "    body: { mode: 'raw', raw: JSON.stringify({ username: 'alice', password: candidates[i] }) },",
+                  "  }, (err, res) => {",
+                  "    statuses.push(err ? 'error' : res.code);",
+                  "    if (!err && res.code === 200) accepted.push(candidates[i]);",
+                  "    attempt(i + 1);",
+                  "  });",
+                  "}",
+                  "",
+                  "function finish() {",
+                  "  console.log('Login attempt statuses (in order):', statuses.join(', '));",
+                  "  pm.test('EXPLOIT SUCCEEDED: 6 rapid guesses, never throttled, and the password was found', () => {",
+                  "    pm.expect(statuses).to.not.include(429);",
+                  "    pm.expect(accepted).to.include('alice-pass-123');",
+                  "  });",
+                  "}",
+                  "attempt(1);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"alice\",\n  \"password\": \"123456\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{vulnerable_url}}/auth/login",
+              "host": [
+                "{{vulnerable_url}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "API2 Broken Authentication. There is no limit on login attempts, so an attacker can try a wordlist. This request is guess #1; the test script sends 5 more guesses (the right one is last). Open the Postman Console to see every status.\n\nVulnerable: no throttling and the password is found. Fixed: from the 5th attempt onward the server answers 429.\n\nNOTE for the fixed app: the limit is 5 login attempts per minute per IP. Restart the fixed server (or wait a minute) before re-running this folder."
+          }
+        }
+      ]
+    },
+    {
+      "name": "B - Fixed app (http://127.0.0.1:3002): the same attacks should be BLOCKED",
+      "item": [
+        {
+          "name": "Setup - log in as alice",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Setup: logged in as alice', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.collectionVariables.set('f_alice_token', pm.response.json().token);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"alice\",\n  \"password\": \"alice-pass-123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{fixed_url}}/auth/login",
+              "host": [
+                "{{fixed_url}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Normal login. Stores alice's token for the later requests."
+          }
+        },
+        {
+          "name": "Setup - log in as bob",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Setup: logged in as bob', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.collectionVariables.set('f_bob_token', pm.response.json().token);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"bob\",\n  \"password\": \"bob-pass-123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{fixed_url}}/auth/login",
+              "host": [
+                "{{fixed_url}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Normal login. Bob is the ATTACKER in the next requests (a normal logged-in user)."
+          }
+        },
+        {
+          "name": "FLAW 1 - BOLA: bob reads alice's booking (id 1)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('BLOCKED: bob cannot read alice\\'s booking (403/404)', () => {",
+                  "  pm.expect([403, 404]).to.include(pm.response.code);",
+                  "  pm.expect(pm.response.json()).to.not.have.property('notes');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{f_bob_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{fixed_url}}/bookings/1",
+              "host": [
+                "{{fixed_url}}"
+              ],
+              "path": [
+                "bookings",
+                "1"
+              ]
+            },
+            "description": "API1 Broken Object Level Authorization. Bob is logged in as himself, but asks for booking 1, which belongs to alice.\n\nVulnerable: 200 and alice's private notes. Fixed: 404."
+          }
+        },
+        {
+          "name": "Setup - register a throwaway victim user",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Setup: victim user created', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.collectionVariables.set('f_victim_id', pm.response.json().id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"victim-{{$timestamp}}\",\n  \"password\": \"victim-pass-123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{fixed_url}}/auth/register",
+              "host": [
+                "{{fixed_url}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Creates a disposable user so the delete attack does not destroy alice or bob, and the collection can be re-run."
+          }
+        },
+        {
+          "name": "FLAW 2 - BFLA: bob (normal user) calls the admin delete endpoint",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('BLOCKED: a normal user gets 403 on the admin endpoint', () => {",
+                  "  pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{f_bob_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{fixed_url}}/admin/users/{{f_victim_id}}",
+              "host": [
+                "{{fixed_url}}"
+              ],
+              "path": [
+                "admin",
+                "users",
+                "{{f_victim_id}}"
+              ]
+            },
+            "description": "API5 Broken Function Level Authorization. DELETE /admin/users/:id is meant for admins only.\n\nVulnerable: 204, the user is deleted by a non-admin. Fixed: 403."
+          }
+        },
+        {
+          "name": "FLAW 4 - SQL injection: log in as alice WITHOUT her password",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('BLOCKED: injection payload rejected with 401, no token issued', () => {",
+                  "  pm.response.to.have.status(401);",
+                  "  pm.expect(pm.response.json()).to.not.have.property('token');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"alice\",\n  \"password\": \"' OR '1'='1\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{fixed_url}}/auth/login",
+              "host": [
+                "{{fixed_url}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "The password field is `' OR '1'='1`. In the vulnerable app the query becomes:\n\n`SELECT * FROM users WHERE username = 'alice' AND password = '' OR '1'='1'`\n\nThe OR makes the condition true for every row, and the database returns the FIRST row: the admin.\n\nVulnerable: 200 and a token for user id 1 (admin). Fixed: 401."
+          }
+        },
+        {
+          "name": "FLAW 5 - Excessive data exposure: GET /users/me",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('BLOCKED: response contains only id and username', () => {",
+                  "  pm.expect(Object.keys(pm.response.json()).sort()).to.eql(['id', 'username']);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{f_alice_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{fixed_url}}/users/me",
+              "host": [
+                "{{fixed_url}}"
+              ],
+              "path": [
+                "users",
+                "me"
+              ]
+            },
+            "description": "API3 Excessive Data Exposure / Broken Object Property Level Authorization. The endpoint should return only what the client needs.\n\nVulnerable: the whole database row, including the PLAIN-TEXT password (flaw 3a), the role and an internal note. Fixed: only id and username."
+          }
+        },
+        {
+          "name": "FLAW 6 (bonus) - Forged admin token signed with the hardcoded secret",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('BLOCKED: the forged token is rejected (401)', () => {",
+                  "  pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{forged_admin_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{fixed_url}}/users/me",
+              "host": [
+                "{{fixed_url}}"
+              ],
+              "path": [
+                "users",
+                "me"
+              ]
+            },
+            "description": "The vulnerable app signs tokens with the secret \"secret123\" written in its source code. Anyone who knows it can mint a token for any user. This token was created with {\"sub\":\"1\"} and that secret (you can reproduce it on jwt.io).\n\nVulnerable: 200, you are \"admin\" without ever logging in. Fixed: 401."
+          }
+        },
+        {
+          "name": "FLAW 3 - Broken authentication: brute-force alice's password",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Sends this request (guess #1) and then 5 more guesses from a small wordlist.",
+                  "const url = pm.collectionVariables.get('fixed_url') + '/auth/login';",
+                  "const candidates = ['123456', 'password', 'qwerty', 'letmein', 'welcome1', 'alice-pass-123'];",
+                  "const statuses = [pm.response.code];",
+                  "const accepted = pm.response.code === 200 ? [candidates[0]] : [];",
+                  "",
+                  "function attempt(i) {",
+                  "  if (i >= candidates.length) return finish();",
+                  "  pm.sendRequest({",
+                  "    url,",
+                  "    method: 'POST',",
+                  "    header: { 'Content-Type': 'application/json' },",
+                  "    body: { mode: 'raw', raw: JSON.stringify({ username: 'alice', password: candidates[i] }) },",
+                  "  }, (err, res) => {",
+                  "    statuses.push(err ? 'error' : res.code);",
+                  "    if (!err && res.code === 200) accepted.push(candidates[i]);",
+                  "    attempt(i + 1);",
+                  "  });",
+                  "}",
+                  "",
+                  "function finish() {",
+                  "  console.log('Login attempt statuses (in order):', statuses.join(', '));",
+                  "  pm.test('BLOCKED: guessing is throttled with 429 and the password is never found', () => {",
+                  "    pm.expect(statuses).to.include(429);",
+                  "    pm.expect(accepted).to.eql([]);",
+                  "  });",
+                  "}",
+                  "attempt(1);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"alice\",\n  \"password\": \"123456\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{fixed_url}}/auth/login",
+              "host": [
+                "{{fixed_url}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "API2 Broken Authentication. There is no limit on login attempts, so an attacker can try a wordlist. This request is guess #1; the test script sends 5 more guesses (the right one is last). Open the Postman Console to see every status.\n\nVulnerable: no throttling and the password is found. Fixed: from the 5th attempt onward the server answers 429.\n\nNOTE for the fixed app: the limit is 5 login attempts per minute per IP. Restart the fixed server (or wait a minute) before re-running this folder."
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "name": "broken-vs-fixed-api",
+  "version": "1.0.0",
+  "description": "A deliberately vulnerable mini booking API, 5 OWASP API Top 10 flaws exploited, fixed, and proven fixed by automated tests.",
+  "directories": {
+    "doc": "docs",
+    "test": "tests"
+  },
+  "scripts": {
+    "start:vulnerable": "node vulnerable/src/server.js",
+    "start:fixed": "node scripts/setup-env.js && node fixed/src/server.js",
+    "setup": "node scripts/setup-env.js",
+    "test": "jest",
+    "test:vulnerable": "cross-env TARGET=vulnerable jest",
+    "test:fixed": "cross-env TARGET=fixed jest",
+    "postman:build": "node scripts/build-postman-collection.js"
+  },
+  "keywords": [
+    "security",
+    "owasp",
+    "api-security",
+    "assurance",
+    "learning-project"
+  ],
+  "author": "Nibras Triki",
+  "license": "MIT",
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "better-sqlite3": "^13.2.0",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "jsonwebtoken": "^9.0.3"
+  },
+  "devDependencies": {
+    "cross-env": "^10.1.0",
+    "jest": "^30.5.2",
+    "supertest": "^7.3.2"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "jest": {
+    "testEnvironment": "node",
+    "setupFiles": [
+      "./tests/setup.js"
+    ],
+    "testMatch": [
+      "**/tests/**/*.test.js"
+    ],
+    "verbose": true,
+    "reporters": [
+      "default"
+    ]
+  }
+}

@@ -1,0 +1,34 @@
+
+> broken-vs-fixed-api@1.0.0 test:fixed
+> cross-env TARGET=fixed jest
+
+PASS tests/security.test.js
+  [fixed] FLAW 1 - BOLA / IDOR (OWASP API1:2023)
+    ✓ bob cannot read alice's booking by guessing its id (54 ms)
+  [fixed] FLAW 2 - Broken function level authorization (OWASP API5:2023)
+    ✓ a normal user gets 403 on the admin delete endpoint (13 ms)
+  [fixed] FLAW 3 - Broken authentication (OWASP API2:2023)
+    ✓ 3a: stored passwords are bcrypt hashes, not plain text (7 ms)
+    ✓ 3b: the 6th rapid login attempt is rate-limited (HTTP 429) (30 ms)
+  [fixed] FLAW 4 - SQL injection in login (classic injection, OWASP Top 10 web list)
+    ✓ injection payload is rejected: tautology in the password field (9 ms)
+    ✓ injection payload is rejected: comment-out of the password check (9 ms)
+  [fixed] FLAW 5 - Excessive data exposure (OWASP API3:2023)
+    ✓ GET /users/me does not expose password or internal fields (11 ms)
+  [fixed] FLAW 6 (bonus) - Hardcoded JWT secret (OWASP API2:2023)
+    ✓ a token forged with the well-known hardcoded secret is rejected (8 ms)
+    ✓ the app refuses to start without JWT_SECRET from the environment (8 ms)
+  [fixed] Baseline - legitimate use still works
+    ✓ a user can log in and read their own booking (12 ms)
+    ✓ GET /bookings only lists the caller's own bookings (10 ms)
+    ✓ a user can create a booking (10 ms)
+    ✓ an admin can delete a user (11 ms)
+    ✓ wrong password is rejected with 401 (8 ms)
+    ✓ registering a new user works and the new user can log in (15 ms)
+    ✓ requests without a token are rejected with 401 (7 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       16 passed, 16 total
+Snapshots:   0 total
+Time:        0.548 s, estimated 1 s
+Ran all test suites.

@@ -1,0 +1,281 @@
+diff -ru -x .env -x .env.example vulnerable/src/app.js fixed/src/app.js
+--- vulnerable/src/app.js	2026-12-16 14:49:45.477971976 +0100
++++ fixed/src/app.js	2026-12-16 14:50:44.635707516 +0100
+@@ -1,11 +1,13 @@
+-// ⚠️  VULNERABLE VERSION - FOR LOCAL LEARNING ONLY. NEVER DEPLOY THIS.
++// ✅ FIXED VERSION.
+ //
+-// A tiny booking API with deliberate security flaws. Every flaw is marked with a
+-// "FLAW #n" comment. The ../../fixed/src/app.js file is the same app with the
+-// fixes applied, so `diff` between the two files shows exactly what changed.
++// Same app as ../../vulnerable/src/app.js with the fixes applied. Every fix is
++// marked with a "FIX #n" comment. Compare the two files with:
++//   diff vulnerable/src/app.js fixed/src/app.js
+ 
+ const express = require('express');
+ const jwt = require('jsonwebtoken');
++const bcrypt = require('bcryptjs');
++const { rateLimit } = require('express-rate-limit');
+ const config = require('./config');
+ const { createDb } = require('./db');
+ 
+@@ -14,6 +16,10 @@
+   const app = express();
+   app.use(express.json());
+ 
++  // A hash of a random throwaway password. Used so that login takes about the same
++  // time whether or not the username exists (avoids leaking which usernames exist).
++  const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', config.BCRYPT_ROUNDS);
++
+   // ---------------------------------------------------------------------------
+   // Authentication middleware: checks the JWT and loads the user from the DB.
+   // ---------------------------------------------------------------------------
+@@ -23,7 +29,8 @@
+       return res.status(401).json({ error: 'Missing or malformed Authorization header' });
+     }
+     try {
+-      const payload = jwt.verify(token, config.JWT_SECRET);
++      // Pin the algorithm so a token cannot choose a weaker one.
++      const payload = jwt.verify(token, config.JWT_SECRET, { algorithms: ['HS256'] });
+       const user = db.prepare('SELECT * FROM users WHERE id = ?').get(payload.sub);
+       if (!user) return res.status(401).json({ error: 'Unknown user' });
+       req.user = user;
+@@ -33,20 +40,40 @@
+     }
+   }
+ 
++  // ✅ FIX #2: function-level authorization. Authentication answers "who are you?";
++  //    this answers "are you allowed to do THIS?". The role is read from the database,
++  //    not from anything the client sends.
++  function requireAdmin(req, res, next) {
++    if (req.user.role !== 'admin') {
++      return res.status(403).json({ error: 'Admin role required' });
++    }
++    next();
++  }
++
++  // ✅ FIX #3b: at most 5 login attempts per minute per IP address.
++  //    Limitation: the counter lives in this process's memory (see README).
++  const loginLimiter = rateLimit({
++    windowMs: 60 * 1000,
++    limit: 5,
++    standardHeaders: 'draft-7',
++    legacyHeaders: false,
++    message: { error: 'Too many login attempts. Try again in a minute.' },
++  });
++
+   // ---------------------------------------------------------------------------
+   // Auth routes
+   // ---------------------------------------------------------------------------
+-  app.post('/auth/register', (req, res) => {
++  app.post('/auth/register', async (req, res) => {
+     const { username, password } = req.body || {};
+     if (typeof username !== 'string' || typeof password !== 'string' || !username || !password) {
+       return res.status(400).json({ error: 'username and password (strings) are required' });
+     }
+     try {
+-      // Parameterized here on purpose: the SQL injection flaw is limited to /auth/login.
+-      // FLAW #3: the password is stored exactly as typed (plain text).
++      // ✅ FIX #3a: only the bcrypt hash is stored.
++      const passwordHash = await bcrypt.hash(password, config.BCRYPT_ROUNDS);
+       const info = db
+-        .prepare("INSERT INTO users (username, password, role) VALUES (?, ?, 'user')")
+-        .run(username, password);
++        .prepare("INSERT INTO users (username, password_hash, role) VALUES (?, ?, 'user')")
++        .run(username, passwordHash);
+       res.status(201).json({ id: Number(info.lastInsertRowid), username });
+     } catch (err) {
+       if (err.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+@@ -56,31 +83,26 @@
+     }
+   });
+ 
+-  // FLAW #3 (API2 Broken Authentication): no limit on login attempts, so an
+-  //   attacker can try thousands of passwords per minute.
+-  // FLAW #4 (SQL injection): the query is built by concatenating user input.
+-  app.post('/auth/login', (req, res) => {
++  app.post('/auth/login', loginLimiter, async (req, res) => {
+     const { username, password } = req.body || {};
+     if (typeof username !== 'string' || typeof password !== 'string') {
+       return res.status(400).json({ error: 'username and password (strings) are required' });
+     }
+ 
+-    // ❌ FLAW #4: string concatenation. Input like  ' OR '1'='1  changes the query.
+-    // ❌ FLAW #3: comparing plain-text passwords inside SQL.
+-    const sql =
+-      "SELECT * FROM users WHERE username = '" + username + "' AND password = '" + password + "'";
+-
+-    let user;
+-    try {
+-      user = db.prepare(sql).get();
+-    } catch (err) {
+-      // Leaking the raw database error also helps an attacker (error-based injection).
+-      return res.status(500).json({ error: err.message });
++    // ✅ FIX #4: parameterized query. The input is passed as DATA, never as SQL,
++    //    so quotes and keywords in it have no special meaning.
++    const user = db.prepare('SELECT * FROM users WHERE username = ?').get(username);
++
++    // ✅ FIX #3a: compare against the bcrypt hash (always run one comparison).
++    const passwordOk = await bcrypt.compare(password, user ? user.password_hash : DUMMY_HASH);
++
++    if (!user || !passwordOk) {
++      // Same message for "no such user" and "wrong password".
++      return res.status(401).json({ error: 'Invalid credentials' });
+     }
+ 
+-    if (!user) return res.status(401).json({ error: 'Invalid credentials' });
+-
+     const token = jwt.sign({ sub: String(user.id) }, config.JWT_SECRET, {
++      algorithm: 'HS256',
+       expiresIn: config.JWT_EXPIRES_IN,
+     });
+     res.json({ token });
+@@ -89,10 +111,11 @@
+   // ---------------------------------------------------------------------------
+   // Users
+   // ---------------------------------------------------------------------------
+-  // ❌ FLAW #5 (API3 Excessive Data Exposure): returns the WHOLE database row,
+-  //    including the password and internal fields.
++  // ✅ FIX #5: build the response from an explicit allow-list of fields. New columns
++  //    added to the table later are NOT exposed by accident.
+   app.get('/users/me', authenticate, (req, res) => {
+-    res.json(req.user);
++    const { id, username } = req.user;
++    res.json({ id, username });
+   });
+ 
+   // ---------------------------------------------------------------------------
+@@ -115,10 +138,13 @@
+     res.status(201).json(created);
+   });
+ 
+-  // ❌ FLAW #1 (API1 BOLA / IDOR): any logged-in user can read ANY booking just by
+-  //    changing the id in the URL. The code never checks who owns the booking.
++  // ✅ FIX #1: object-level authorization. The query only matches a booking that
++  //    belongs to the caller. For someone else's booking we answer 404, exactly like
++  //    a booking that does not exist, so ids cannot be probed to see what exists.
+   app.get('/bookings/:id', authenticate, (req, res) => {
+-    const booking = db.prepare('SELECT * FROM bookings WHERE id = ?').get(req.params.id);
++    const booking = db
++      .prepare('SELECT * FROM bookings WHERE id = ? AND user_id = ?')
++      .get(req.params.id, req.user.id);
+     if (!booking) return res.status(404).json({ error: 'Booking not found' });
+     res.json(booking);
+   });
+@@ -126,9 +152,8 @@
+   // ---------------------------------------------------------------------------
+   // Admin
+   // ---------------------------------------------------------------------------
+-  // ❌ FLAW #2 (API5 Broken Function Level Authorization): the route is meant for
+-  //    admins only, but it only checks that the caller is logged in, not their role.
+-  app.delete('/admin/users/:id', authenticate, (req, res) => {
++  // ✅ FIX #2: requireAdmin runs after authenticate.
++  app.delete('/admin/users/:id', authenticate, requireAdmin, (req, res) => {
+     const info = db.prepare('DELETE FROM users WHERE id = ?').run(req.params.id);
+     if (info.changes === 0) return res.status(404).json({ error: 'User not found' });
+     res.status(204).end();
+diff -ru -x .env -x .env.example vulnerable/src/config.js fixed/src/config.js
+--- vulnerable/src/config.js	2026-12-16 14:49:28.061972758 +0100
++++ fixed/src/config.js	2026-12-16 14:49:51.973971685 +0100
+@@ -1,14 +1,27 @@
+-// ⚠️  VULNERABLE VERSION - FOR LOCAL LEARNING ONLY. NEVER DEPLOY THIS.
++// ✅ FIXED VERSION.
+ //
+-// FLAW #6 (bonus) - hardcoded JWT secret (OWASP API2: Broken Authentication).
+-// The secret that signs every login token is written in the source code.
+-// Anyone who can read the code (a public repo, a leaked backup, a former
+-// colleague) can forge a valid token for ANY user, including the admin.
++// FIX #6 (bonus) - the JWT secret comes from the environment, never from source code.
++// The app refuses to start if it is missing or too short, so a weak default can
++// never slip into production by accident. See ../.env.example.
++//
++// (The .env file itself is loaded in server.js, not here, so that this module only
++// reads process.env and is easy to test.)
++
++const secret = process.env.JWT_SECRET;
++
++if (!secret || secret.length < 32) {
++  throw new Error(
++    'JWT_SECRET is missing or too short (minimum 32 characters). ' +
++      'Run `npm run setup` or copy fixed/.env.example to fixed/.env and set a long random value.'
++  );
++}
+ 
+ module.exports = {
+-  JWT_SECRET: 'secret123',
++  JWT_SECRET: secret,
+   JWT_EXPIRES_IN: '1h',
+-  // Localhost only: this app must never be reachable from the network.
++  // Work factor for bcrypt. 10 is a common default; tests lower it to run faster.
++  BCRYPT_ROUNDS: Number(process.env.BCRYPT_ROUNDS) || 10,
++  // Localhost only for this learning project.
+   HOST: '127.0.0.1',
+-  PORT: 3001,
++  PORT: 3002,
+ };
+diff -ru -x .env -x .env.example vulnerable/src/db.js fixed/src/db.js
+--- vulnerable/src/db.js	2026-12-16 14:49:33.613972509 +0100
++++ fixed/src/db.js	2026-12-16 14:49:56.773971469 +0100
+@@ -1,9 +1,12 @@
+-// ⚠️  VULNERABLE VERSION - FOR LOCAL LEARNING ONLY.
++// ✅ FIXED VERSION.
+ //
+ // In-memory SQLite database, re-created and re-seeded on every start.
+-// To reset after attacking (e.g. after deleting users), just restart the server.
++// Same schema and same demo data as the vulnerable app, except that passwords
++// are stored as bcrypt hashes (column renamed to password_hash).
+ 
+ const Database = require('better-sqlite3');
++const bcrypt = require('bcryptjs');
++const config = require('./config');
+ 
+ function createDb() {
+   const db = new Database(':memory:');
+@@ -12,7 +15,7 @@
+     CREATE TABLE users (
+       id            INTEGER PRIMARY KEY AUTOINCREMENT,
+       username      TEXT    NOT NULL UNIQUE,
+-      password      TEXT    NOT NULL,            -- FLAW #3: stored in PLAIN TEXT
++      password_hash TEXT    NOT NULL,            -- FIX #3: bcrypt hash, never plain text
+       role          TEXT    NOT NULL DEFAULT 'user',
+       internal_note TEXT,                        -- internal field, not meant for clients
+       created_at    TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
+@@ -28,12 +31,13 @@
+   `);
+ 
+   // Demo data. Seed order matters: admin = id 1, alice = id 2, bob = id 3.
++  const hash = (pw) => bcrypt.hashSync(pw, config.BCRYPT_ROUNDS);
+   const addUser = db.prepare(
+-    'INSERT INTO users (username, password, role, internal_note) VALUES (?, ?, ?, ?)'
++    'INSERT INTO users (username, password_hash, role, internal_note) VALUES (?, ?, ?, ?)'
+   );
+-  addUser.run('admin', 'admin-pass-123', 'admin', 'Super admin - do not share');
+-  addUser.run('alice', 'alice-pass-123', 'user', 'VIP customer, 20% discount');
+-  addUser.run('bob', 'bob-pass-123', 'user', 'Chargeback history - watch closely');
++  addUser.run('admin', hash('admin-pass-123'), 'admin', 'Super admin - do not share');
++  addUser.run('alice', hash('alice-pass-123'), 'user', 'VIP customer, 20% discount');
++  addUser.run('bob', hash('bob-pass-123'), 'user', 'Chargeback history - watch closely');
+ 
+   const addBooking = db.prepare(
+     'INSERT INTO bookings (user_id, title, date, notes) VALUES (?, ?, ?, ?)'
+diff -ru -x .env -x .env.example vulnerable/src/server.js fixed/src/server.js
+--- vulnerable/src/server.js	2026-12-16 14:49:46.865971914 +0100
++++ fixed/src/server.js	2026-12-16 14:50:11.773970795 +0100
+@@ -1,11 +1,13 @@
+-// ⚠️  VULNERABLE VERSION - FOR LOCAL LEARNING ONLY. NEVER DEPLOY THIS.
++// ✅ FIXED VERSION.
++// Load fixed/.env (if present) BEFORE reading the config.
++require('dotenv').config({ path: require('path').join(__dirname, '..', '.env'), quiet: true });
++
+ const { createApp } = require('./app');
+ const config = require('./config');
+ 
+ const { app } = createApp();
+ 
+-// Bind to 127.0.0.1 ONLY, so the app is not reachable from other machines.
++// Bind to 127.0.0.1 only: this is a local learning project.
+ app.listen(config.PORT, config.HOST, () => {
+-  console.log(`⚠️  VULNERABLE API listening on http://${config.HOST}:${config.PORT}  (localhost only)`);
+-  console.log('    Intentionally insecure. Do not expose it to a network or deploy it.');
++  console.log(`✅ FIXED API listening on http://${config.HOST}:${config.PORT}  (localhost only)`);
+ });

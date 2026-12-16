@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # The fixed app must pass the whole suite.
+      - name: Tests on the FIXED app (must pass)
+        run: npm run test:fixed
+
+      # Sanity check that the tests can actually fail: against the intentionally
+      # vulnerable app the suite MUST fail. If it ever passes, the tests are not
+      # detecting the flaws and this job turns red.
+      - name: Tests on the VULNERABLE app (must fail)
+        run: |
+          if npm run test:vulnerable; then
+            echo "::error::The suite passed on the vulnerable app, so the tests are not detecting the flaws."
+            exit 1
+          else
+            echo "Suite failed on the vulnerable app, as expected."
+          fi

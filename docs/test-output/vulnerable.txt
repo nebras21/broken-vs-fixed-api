@@ -1,0 +1,199 @@
+
+> broken-vs-fixed-api@1.0.0 test:vulnerable
+> cross-env TARGET=vulnerable jest
+
+FAIL tests/security.test.js
+  [vulnerable] FLAW 1 - BOLA / IDOR (OWASP API1:2023)
+    ✕ bob cannot read alice's booking by guessing its id (37 ms)
+  [vulnerable] FLAW 2 - Broken function level authorization (OWASP API5:2023)
+    ✕ a normal user gets 403 on the admin delete endpoint (6 ms)
+  [vulnerable] FLAW 3 - Broken authentication (OWASP API2:2023)
+    ✕ 3a: stored passwords are bcrypt hashes, not plain text (1 ms)
+    ✕ 3b: the 6th rapid login attempt is rate-limited (HTTP 429) (18 ms)
+  [vulnerable] FLAW 4 - SQL injection in login (classic injection, OWASP Top 10 web list)
+    ✕ injection payload is rejected: tautology in the password field (3 ms)
+    ✕ injection payload is rejected: comment-out of the password check (2 ms)
+  [vulnerable] FLAW 5 - Excessive data exposure (OWASP API3:2023)
+    ✕ GET /users/me does not expose password or internal fields (4 ms)
+  [vulnerable] FLAW 6 (bonus) - Hardcoded JWT secret (OWASP API2:2023)
+    ✕ a token forged with the well-known hardcoded secret is rejected (2 ms)
+    ✕ the app refuses to start without JWT_SECRET from the environment (1 ms)
+  [vulnerable] Baseline - legitimate use still works
+    ✓ a user can log in and read their own booking (9 ms)
+    ✓ GET /bookings only lists the caller's own bookings (4 ms)
+    ✓ a user can create a booking (4 ms)
+    ✓ an admin can delete a user (3 ms)
+    ✓ wrong password is rejected with 401 (2 ms)
+    ✓ registering a new user works and the new user can log in (3 ms)
+    ✓ requests without a token are rejected with 401 (2 ms)
+
+  ● [vulnerable] FLAW 1 - BOLA / IDOR (OWASP API1:2023) › bob cannot read alice's booking by guessing its id
+
+    expect(received).toContain(expected) // indexOf
+
+    Expected value: 200
+    Received array: [403, 404]
+
+      55 |       .set('Authorization', `Bearer ${bobToken}`);
+      56 |
+    > 57 |     expect([403, 404]).toContain(res.status);
+         |                        ^
+      58 |     expect(res.body).not.toHaveProperty('notes'); // alice's private data must not leak
+      59 |   });
+      60 | });
+
+      at Object.toContain (tests/security.test.js:57:24)
+
+  ● [vulnerable] FLAW 2 - Broken function level authorization (OWASP API5:2023) › a normal user gets 403 on the admin delete endpoint
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 403
+    Received: 204
+
+      70 |       .set('Authorization', `Bearer ${bobToken}`);
+      71 |
+    > 72 |     expect(res.status).toBe(403);
+         |                        ^
+      73 |     // ...and alice must still exist.
+      74 |     expect(db.prepare('SELECT 1 FROM users WHERE id = ?').get(aliceId)).toBeTruthy();
+      75 |   });
+
+      at Object.toBe (tests/security.test.js:72:24)
+
+  ● [vulnerable] FLAW 3 - Broken authentication (OWASP API2:2023) › 3a: stored passwords are bcrypt hashes, not plain text
+
+    expect(received).not.toBe(expected) // Object.is equality
+
+    Expected: not "alice-pass-123"
+
+      83 |     const stored = row.password_hash ?? row.password;
+      84 |
+    > 85 |     expect(stored).not.toBe(PASSWORDS.alice);
+         |                        ^
+      86 |     expect(stored).toMatch(/^\$2[aby]\$\d{2}\$.{53}$/); // bcrypt format
+      87 |   });
+      88 |
+
+      at Object.toBe (tests/security.test.js:85:24)
+
+  ● [vulnerable] FLAW 3 - Broken authentication (OWASP API2:2023) › 3b: the 6th rapid login attempt is rate-limited (HTTP 429)
+
+    expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 1
+
+    @@ -2,7 +2,7 @@
+        401,
+        401,
+        401,
+        401,
+        401,
+    -   429,
+    +   401,
+      ]
+
+      94 |     }
+      95 |     // 5 allowed wrong guesses (401), then blocked (429).
+    > 96 |     expect(statuses).toEqual([401, 401, 401, 401, 401, 429]);
+         |                      ^
+      97 |   });
+      98 | });
+      99 |
+
+      at Object.toEqual (tests/security.test.js:96:22)
+
+  ● [vulnerable] FLAW 4 - SQL injection in login (classic injection, OWASP Top 10 web list) › injection payload is rejected: tautology in the password field
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 401
+    Received: 200
+
+      106 |     const res = await login(payload.username, payload.password);
+      107 |
+    > 108 |     expect(res.status).toBe(401);
+          |                        ^
+      109 |     expect(res.body).not.toHaveProperty('token');
+      110 |   });
+      111 | });
+
+      at toBe (tests/security.test.js:108:24)
+
+  ● [vulnerable] FLAW 4 - SQL injection in login (classic injection, OWASP Top 10 web list) › injection payload is rejected: comment-out of the password check
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 401
+    Received: 200
+
+      106 |     const res = await login(payload.username, payload.password);
+      107 |
+    > 108 |     expect(res.status).toBe(401);
+          |                        ^
+      109 |     expect(res.body).not.toHaveProperty('token');
+      110 |   });
+      111 | });
+
+      at toBe (tests/security.test.js:108:24)
+
+  ● [vulnerable] FLAW 5 - Excessive data exposure (OWASP API3:2023) › GET /users/me does not expose password or internal fields
+
+    expect(received).not.toHaveProperty(path)
+
+    Expected path: not "password"
+
+    Received value: "alice-pass-123"
+
+      118 |
+      119 |     expect(res.status).toBe(200);
+    > 120 |     expect(res.body).not.toHaveProperty('password');
+          |                          ^
+      121 |     expect(res.body).not.toHaveProperty('password_hash');
+      122 |     expect(res.body).not.toHaveProperty('role');
+      123 |     expect(res.body).not.toHaveProperty('internal_note');
+
+      at Object.toHaveProperty (tests/security.test.js:120:26)
+
+  ● [vulnerable] FLAW 6 (bonus) - Hardcoded JWT secret (OWASP API2:2023) › a token forged with the well-known hardcoded secret is rejected
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 401
+    Received: 200
+
+      135 |     const res = await request(app).get('/users/me').set('Authorization', `Bearer ${forged}`);
+      136 |
+    > 137 |     expect(res.status).toBe(401);
+          |                        ^
+      138 |   });
+      139 |
+      140 |   test('the app refuses to start without JWT_SECRET from the environment', () => {
+
+      at Object.toBe (tests/security.test.js:137:24)
+
+  ● [vulnerable] FLAW 6 (bonus) - Hardcoded JWT secret (OWASP API2:2023) › the app refuses to start without JWT_SECRET from the environment
+
+    expect(received).toThrow(expected)
+
+    Expected pattern: /JWT_SECRET/
+
+    Received function did not throw
+
+      143 |     try {
+      144 |       jest.isolateModules(() => {
+    > 145 |         expect(() => require(`../${TARGET}/src/config`)).toThrow(/JWT_SECRET/);
+          |                                                          ^
+      146 |       });
+      147 |     } finally {
+      148 |       process.env.JWT_SECRET = saved;
+
+      at toThrow (tests/security.test.js:145:58)
+      at Object.isolateModules (tests/security.test.js:144:12)
+
+Test Suites: 1 failed, 1 total
+Tests:       9 failed, 7 passed, 16 total
+Snapshots:   0 total
+Time:        0.334 s, estimated 1 s
+Ran all test suites.
